@@ -1,10 +1,12 @@
 """The review loop: the model calls tools until it calls `finish` or limits are hit."""
 
 import json
-import sys
+import logging
 
 from .llm import chat_with_tools
 from .tools import TOOL_SPECS
+
+_logger = logging.getLogger(__name__)
 
 FORCE_FINISH = (
     "Turn or token budget reached. Call `finish` now with the summary of what you have "
@@ -12,13 +14,7 @@ FORCE_FINISH = (
 )
 
 
-def _log(verbose, text):
-    if verbose:
-        print(text, file=sys.stderr)
-
-
-def run(client, toolbox, messages, model=None, max_turns=40, max_tokens=400000,
-        verbose=False):
+def run(client, toolbox, messages, model=None, max_turns=40, max_tokens=400000):
     """Run the loop; results are stored in `toolbox` (findings, summary, verdict)."""
     used = 0
     for turn in range(max_turns):
@@ -43,17 +39,17 @@ def run(client, toolbox, messages, model=None, max_turns=40, max_tokens=400000,
             except json.JSONDecodeError:
                 result = "ERROR: arguments are not valid JSON"
             else:
-                _log(verbose, f"[{turn}] {call.function.name} {args}")
+                _logger.debug("[%s] %s %s", turn, call.function.name, args)
                 result = toolbox.call(call.function.name, args)
             messages.append({"role": "tool", "tool_call_id": call.id, "content": result})
         if toolbox.finished:
             return
         if forced:
             break
-    _force_finish(client, toolbox, messages, model, verbose)
+    _force_finish(client, toolbox, messages, model)
 
 
-def _force_finish(client, toolbox, messages, model, verbose):
+def _force_finish(client, toolbox, messages, model):
     messages.append({"role": "user", "content": FORCE_FINISH})
     finish = [s for s in TOOL_SPECS if s["name"] == "finish"]
     msg, _ = chat_with_tools(
@@ -65,7 +61,7 @@ def _force_finish(client, toolbox, messages, model, verbose):
             args = json.loads(call.function.arguments or "{}")
         except json.JSONDecodeError:
             continue
-        _log(verbose, f"[forced] {call.function.name}")
+        _logger.debug("[forced] %s", call.function.name)
         toolbox.call(call.function.name, args)
     if not toolbox.finished:
         toolbox.summary = (

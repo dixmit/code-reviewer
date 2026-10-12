@@ -1,5 +1,6 @@
 .env
 .venv
 build
-/__pycache__/
+*/__pycache__
 *.egg-info
+__pycache__

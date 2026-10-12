@@ -2,6 +2,7 @@
 
 import argparse
 import json
+import logging
 import sys
 from collections import Counter
 
@@ -13,6 +14,11 @@ from .llm import get_client
 from .poster import post_pending_review
 from .prompt import build_messages
 from .tools import SEVERITY_RE, Toolbox
+from dotenv import load_dotenv
+
+load_dotenv()
+
+_logger = logging.getLogger(__name__)
 
 
 def validate_comments(comments, valid_lines):
@@ -39,23 +45,28 @@ def main(argv=None):
     parser.add_argument("--max-tokens", type=int, default=400000,
                         help="token budget before forcing a final answer")
     parser.add_argument("--verbose", action="store_true",
-                        help="print every tool call to stderr")
+                        help="log every tool call (debug level) to stderr")
     parser.add_argument("--post", action="store_true",
                         help="create a PENDING (draft) review on GitHub")
     parser.add_argument("--output", help="save the review as JSON to this file")
     args = parser.parse_args(argv)
+    logging.basicConfig(
+        level=logging.DEBUG if args.verbose else logging.INFO,
+        format="%(levelname)s %(name)s: %(message)s",
+        stream=sys.stderr,
+    )
 
     try:
         ref = github.parse_pr_url(args.url)
-        print(f"Fetching {ref.slug}#{ref.number} ...", file=sys.stderr)
+        _logger.info("Fetching %s#%s ...", ref.slug, ref.number)
         pr = github.get_pull(ref)
         meta = github.fetch_metadata(pr)
         toolbox = Toolbox(pr, meta)
         existing = github.fetch_existing_comments(pr)
         messages = build_messages(meta, len(existing), list(toolbox.patches), args.agent)
-        print("Running the review agent ...", file=sys.stderr)
+        _logger.info("Running the review agent ...")
         run(get_client(), toolbox, messages, args.model, args.max_turns,
-            args.max_tokens, args.verbose)
+            args.max_tokens)
     except (ValueError, RuntimeError, OSError, GithubException) as exc:
         sys.exit(str(exc))
 
@@ -68,11 +79,13 @@ def main(argv=None):
         )
 
     counts = Counter(SEVERITY_RE.match(c["body"]).group(1) for c in kept + rejected)
-    print(f"\nVerdict: {toolbox.verdict or 'unsure'}")
-    print(f"\n{body}\n")
+    _logger.info("Verdict: %s", toolbox.verdict or "unsure")
+    _logger.info("Summary:\n%s", body)
     for c in kept:
-        print(f"--- {c['path']}:{c['line']}\n{c['body']}\n")
-    print("Findings: " + (", ".join(f"{k}={v}" for k, v in counts.items()) or "none"))
+        _logger.info("--- %s:%s\n%s", c["path"], c["line"], c["body"])
+    _logger.info(
+        "Findings: %s", ", ".join(f"{k}={v}" for k, v in counts.items()) or "none"
+    )
 
     if args.output:
         with open(args.output, "w", encoding="utf-8") as fh:
@@ -84,7 +97,7 @@ def main(argv=None):
             url = post_pending_review(pr, meta["headRefOid"], body, kept)
         except (RuntimeError, GithubException) as exc:
             sys.exit(str(exc))
-        print(f"\nPENDING review created (not submitted): {url}")
+        _logger.info("PENDING review created (not submitted): %s", url)
 
 
 if __name__ == "__main__":
