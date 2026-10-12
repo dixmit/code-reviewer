@@ -1,0 +1,3 @@
+openai>=1.30
+PyGithub>=2.1
+dotenv
