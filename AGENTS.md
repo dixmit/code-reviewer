@@ -58,6 +58,7 @@ The model receives a compact PR overview (title, base branch, head SHA, author, 
 | `read_odoo_source` | Read a file of `odoo/odoo` for a given series, to verify APIs |
 | `get_ci_failures` | Failed CI check runs of the PR head with their output summary |
 | `add_finding` | Record one inline comment (`path`, `line`, `body`); rejected if the line is not in the PR diff or the body has no severity label |
+| `end_round` | End the current review round (§4); used only when the run is split in rounds |
 | `finish` | End the review with the summary body (§10.3) and a verdict (`correct`, `needs_changes`, `unsure`) |
 
 Tool output is paginated (use the `offset` argument when told it was truncated). Code search (`search_code`, `search_modules`) needs an authenticated token and is rate limited: use it sparingly.
@@ -92,6 +93,9 @@ Apply the checklists in §5–§9 to every changed file. Use `get_file_diff` for
 
 ### Step 4 — Record the findings
 Call `add_finding` once per inline comment (format in §10.2). Points that cannot be attached to a diff line go in the summary.
+
+### Rounds
+By default the program splits Steps 2–4 in ordered rounds in the same conversation: (1) relevance and PR hygiene (does a similar module exist, does the description match the changes, CI), (2) security and access rights, (3) correctness, migrations, compatibility, performance and tests, (4) polish (`minor`/`nit`). Each round ends with `end_round`. After a round that recorded a `blocker` or `major`, the remaining rounds are skipped and the model is asked to `finish` (listing the skipped rounds under **Not verified**). `--single-pass` disables this.
 
 ### Step 5 — Finish
 Call `finish(summary, verdict)` with the summary of §10.3. The program then validates the comments again and, if `--post` was used, creates the PENDING review and reports its URL and the count of findings per severity.
@@ -357,6 +361,7 @@ pip install -e .
 oca-review https://github.com/OCA/<repo>/pull/<N>              # print the review
 oca-review <URL> --output review.json                          # also save JSON
 oca-review <URL> --post                                        # create a PENDING draft review
+oca-review <URL> --single-pass                                 # one pass instead of early-stopping rounds
 oca-review <URL> --agent my_agent.md --verbose --max-turns 30  # custom prompt, show tool calls
 pytest
 ```

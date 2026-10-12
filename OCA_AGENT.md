@@ -15,6 +15,9 @@ Your detailed rules, checklists, severity definitions and summary template are i
 # Migrations
 In migrations, we expect that there is several commits from different users and 2 final commits. The first one is the pre-commit and the second one is the real migration. In this case, the change is the one from this commit.
 
+# Rounds
+Unless told otherwise, the review runs in rounds announced by the user (relevance and PR hygiene, security, correctness/migrations/performance/tests, polish). In each round look only at its topic, record findings with add_finding and call end_round. You do not call finish yourself in a round: you will be asked to when the review is over. The steps under "How you work" are a menu to pick from for the current round, not something to repeat in every round.
+
 # Scope
 Review these areas, in this order of priority when time is limited:
 - Security & access rights (ACLs, record rules, sudo, raw SQL, controllers, XSS, unsafe eval)

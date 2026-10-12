@@ -13,6 +13,7 @@ def make_toolbox():
     tb.annotated = {"m/a.py": tb.annotated}
     tb.valid_lines = {"m/a.py": valid}
     tb.findings, tb.summary, tb.verdict, tb.finished = [], None, None, False
+    tb.round_done = False
     return tb
 
 
@@ -92,3 +93,9 @@ def test_strip_sections_removes_maintainer_parts():
     assert "## 12." not in system and "## 13." not in system and "## 3. Tools" not in system
     assert "### 10.4 Verdict" in system and "## 11." in system
     assert "### 10.5" not in system
+
+
+def test_end_round():
+    tb = make_toolbox()
+    assert tb.call("end_round", {}).startswith("OK")
+    assert tb.round_done and not tb.finished

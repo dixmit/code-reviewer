@@ -9,7 +9,7 @@ from collections import Counter
 from github import GithubException
 
 from . import github
-from .agent import run
+from .agent import ROUNDS, run
 from .llm import get_client
 from .poster import post_pending_review
 from .prompt import build_messages
@@ -44,6 +44,9 @@ def main(argv=None):
                         help="max model turns before forcing a final answer")
     parser.add_argument("--max-tokens", type=int, default=400000,
                         help="token budget before forcing a final answer")
+    parser.add_argument("--single-pass", action="store_true",
+                        help="review everything in one pass instead of ordered rounds "
+                        "that stop at the first round with blocker/major findings")
     parser.add_argument("--verbose", action="store_true",
                         help="log every tool call (debug level) to stderr")
     parser.add_argument("--post", action="store_true",
@@ -68,7 +71,8 @@ def main(argv=None):
         )
         _logger.info("Running the review agent ...")
         run(get_client(), toolbox, messages, args.model, args.max_turns,
-            args.max_tokens)
+            args.max_tokens,
+            rounds=None if args.single_pass else ROUNDS)
     except (ValueError, RuntimeError, OSError, GithubException) as exc:
         sys.exit(str(exc))
 

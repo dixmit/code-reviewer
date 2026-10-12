@@ -163,6 +163,14 @@ TOOL_SPECS = [
         },
     },
     {
+        "name": "end_round",
+        "description": (
+            "Declare the current review round complete (only when the user message "
+            "asked you to work in rounds). Findings must already be recorded."
+        ),
+        "parameters": {"type": "object", "properties": {}},
+    },
+    {
         "name": "finish",
         "description": "End the review with the summary body (section 10.3) and a verdict.",
         "parameters": {
@@ -259,6 +267,7 @@ class Toolbox:
         self.summary = None
         self.verdict = None
         self.finished = False
+        self.round_done = False
 
     # -- dispatcher ---------------------------------------------------------
     def call(self, name, args):
@@ -371,6 +380,10 @@ class Toolbox:
             )
         self.findings.append({"path": path, "line": line, "body": body})
         return f"OK ({len(self.findings)} findings recorded)"
+
+    def tool_end_round(self):
+        self.round_done = True
+        return "OK, round ended"
 
     def tool_finish(self, summary, verdict):
         if verdict not in VERDICTS:

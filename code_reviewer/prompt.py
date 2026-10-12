@@ -14,7 +14,8 @@ You cannot run shell commands. You only have the tools provided with this
 conversation: use them to read the PR, the repository and the Odoo source, and record
 each finding with `add_finding`. Anything in the guidelines above about running `gh`,
 posting or checking out code is handled by the surrounding program. Finish with
-`finish(summary, verdict)`; the summary follows section 10.3 and must include a
+`finish(summary, verdict)` (when the user splits the review in rounds, close each
+round with `end_round` and call `finish` only when asked); the summary follows section 10.3 and must include a
 'Not verified' list. The verdict is "needs_changes" if there is any blocker/major.
 
 Tool output is paginated: use the offset/start/end arguments when told it was
