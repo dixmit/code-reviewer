@@ -10,6 +10,11 @@ import re
 from . import github
 
 MAX_OUTPUT = 12000
+DEFAULT_WINDOW = 200  # lines returned by read_file/read_odoo_source without start/end
+GENERATED_RE = re.compile(
+    r"(\.pots?$|(^|/)i18n/.*\.po$|(^|/)README\.rst$|"
+    r"(^|/)static/description/index\.html$)"
+)
 SEVERITY_RE = re.compile(r"^\*\*\[(blocker|major|minor|nit|question|praise)\]\*\*")
 SERIES_RE = re.compile(r"^\d+\.0$")
 SHA_RE = re.compile(r"^[0-9a-f]{7,40}$")
@@ -123,6 +128,14 @@ TOOL_SPECS = [
                 "path": {"type": "string", "description": "e.g. odoo/models.py"},
                 "start": {"type": "integer"},
                 "end": {"type": "integer"},
+                "grep": {
+                    "type": "string",
+                    "description": (
+                        "optional regex: return only matching lines with `context` "
+                        "lines around them (much cheaper than reading the file)"
+                    ),
+                },
+                "context": {"type": "integer", "description": "default 3"},
             },
             "required": ["series", "path"],
         },
@@ -151,7 +164,7 @@ TOOL_SPECS = [
     },
     {
         "name": "finish",
-        "description": "End the review with the summary body (section 10.4) and a verdict.",
+        "description": "End the review with the summary body (section 10.3) and a verdict.",
         "parameters": {
             "type": "object",
             "properties": {
@@ -165,7 +178,13 @@ TOOL_SPECS = [
 
 
 def _wrap(text):
+    # Neutralise the delimiter so third-party content cannot close the block early.
+    text = text.replace("untrusted_pr_data", "untrusted-pr-data")
     return f"<untrusted_pr_data>\n{text}\n</untrusted_pr_data>"
+
+
+def _dumps(data):
+    return json.dumps(data, ensure_ascii=False, separators=(",", ":"))
 
 
 def _page(text, offset=0):
@@ -180,8 +199,46 @@ def _page(text, offset=0):
 def _numbered(text, start=None, end=None):
     lines = text.splitlines()
     first = max(int(start or 1), 1)
-    last = min(int(end or len(lines)), len(lines))
-    return "\n".join(f"{i:5d} {lines[i - 1]}" for i in range(first, last + 1))
+    last = min(int(end or first + DEFAULT_WINDOW - 1), len(lines))
+    out = "\n".join(f"{i:5d} {lines[i - 1]}" for i in range(first, last + 1))
+    if not end and last < len(lines):
+        out += (
+            f"\n[... {len(lines) - last} more lines: call again with start={last + 1}"
+            " (and end) to continue]"
+        )
+    return out
+
+
+def _grep(text, pattern, context=3):
+    """Matching lines of `text` with `context` lines around, numbered."""
+    try:
+        regex = re.compile(pattern)
+    except re.error as exc:
+        return f"ERROR: invalid regex: {exc}"
+    lines = text.splitlines()
+    context = max(int(3 if context is None else context), 0)
+    keep = set()
+    for i, line in enumerate(lines):
+        if regex.search(line):
+            keep.update(range(max(i - context, 0), min(i + context + 1, len(lines))))
+    if not keep:
+        return "[no match]"
+    out, prev = [], None
+    for i in sorted(keep):
+        if prev is not None and i != prev + 1:
+            out.append("   ...")
+        out.append(f"{i + 1:5d} {lines[i]}")
+        prev = i
+    return "\n".join(out)
+
+
+def _stats(patch):
+    if not patch:
+        return "binary or too large"
+    lines = patch.splitlines()
+    added = sum(1 for l in lines if l.startswith("+") and not l.startswith("+++"))
+    deleted = sum(1 for l in lines if l.startswith("-") and not l.startswith("---"))
+    return f"+{added}/-{deleted}"
 
 
 class Toolbox:
@@ -189,7 +246,10 @@ class Toolbox:
         self.pr = pr
         self.repo = pr.base.repo
         self.head_sha = meta["headRefOid"]
-        self.patches = github.fetch_patches(pr)
+        all_patches = github.fetch_patches(pr)
+        self.skipped = sorted(p for p in all_patches if GENERATED_RE.search(p))
+        self.patches = {p: v for p, v in all_patches.items() if p not in self.skipped}
+        self.file_stats = {p: _stats(v) for p, v in self.patches.items()}
         self.annotated = {}
         self.valid_lines = {}
         for path, patch in self.patches.items():
@@ -214,7 +274,7 @@ class Toolbox:
     # -- read tools ---------------------------------------------------------
     def tool_list_commits(self):
         commits = github.fetch_commits(self.pr)
-        return _wrap(json.dumps(commits, indent=2, ensure_ascii=False))
+        return _wrap(_dumps(commits))
 
     def tool_get_commit_diff(self, sha, path=None, offset=0):
         if not SHA_RE.match(sha):
@@ -232,6 +292,8 @@ class Toolbox:
         return _wrap(_page("\n".join(parts) or "[no matching files]", offset))
 
     def tool_get_file_diff(self, path, offset=0):
+        if path in getattr(self, "skipped", ()):
+            return "ERROR: generated file (pot/po/README.rst/index.html), not reviewed"
         if path not in self.patches:
             return "ERROR: file not changed by this PR"
         if path not in self.annotated:
@@ -247,7 +309,7 @@ class Toolbox:
             {"path": c["path"], "line": c["line"], "body": c["body"][:500]}
             for c in github.fetch_existing_comments(self.pr)
         ]
-        return _wrap(json.dumps(comments, indent=2, ensure_ascii=False))
+        return _wrap(_dumps(comments))
 
     def tool_get_pull(self, repo, number):
         owner = repo.split("/")[0] if REPO_RE.match(repo) else None
@@ -264,14 +326,14 @@ class Toolbox:
             "body": (other.body or "")[:3000],
             "files": [f.filename for f in other.get_files()][:100],
         }
-        return _wrap(json.dumps(info, indent=2, ensure_ascii=False))
+        return _wrap(_dumps(info))
 
     def _search(self, query, scope):
         results = github.get_client().search_code(f"{query} {scope}")
         out = []
         for item in results[:10]:
             out.append({"repo": item.repository.full_name, "path": item.path})
-        return _wrap(json.dumps(out, indent=2))
+        return _dumps(out)
 
     def tool_search_modules(self, query):
         return self._search(query, "filename:__manifest__.py org:OCA")
@@ -283,15 +345,18 @@ class Toolbox:
             return self._search(query, f"repo:{repo}")
         return self._search(query, "org:OCA")
 
-    def tool_read_odoo_source(self, series, path, start=None, end=None):
+    def tool_read_odoo_source(self, series, path, start=None, end=None, grep=None,
+                              context=3):
         if not SERIES_RE.match(series):
             return "ERROR: series must look like 18.0"
         odoo = github.get_client().get_repo("odoo/odoo")
         text = github.fetch_file(odoo, path, series)
-        return _wrap(_page(_numbered(text, start, end)))
+        if grep:
+            return _page(_grep(text, grep, context))
+        return _page(_numbered(text, start, end))  # odoo/odoo is trusted: no wrapper
 
     def tool_get_ci_failures(self):
-        return _wrap(json.dumps(github.fetch_failed_checks(self.pr), indent=2))
+        return _wrap(_dumps(github.fetch_failed_checks(self.pr)))
 
     # -- output tools -------------------------------------------------------
     def tool_add_finding(self, path, line, body):

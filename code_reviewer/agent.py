@@ -14,6 +14,33 @@ FORCE_FINISH = (
 )
 
 
+KEEP_RECENT = 6  # tool results kept in full; older big ones are replaced by a stub
+STUB_MIN = 400  # results shorter than this are kept as they are
+NEVER_STUB = {"add_finding", "finish"}
+
+
+def compact_history(messages, keep=KEEP_RECENT):
+    """Replace old, large tool results by a short stub (the model can call the tool again).
+
+    Every turn resends the whole conversation, so stale diffs and file dumps are the
+    main token cost of a long review.
+    """
+    names = {}
+    for msg in messages:
+        for call in msg.get("tool_calls") or []:
+            names[call["id"]] = call["function"]["name"]
+    tool_idx = [i for i, m in enumerate(messages) if m.get("role") == "tool"]
+    for i in tool_idx[:-keep] if keep else tool_idx:
+        msg = messages[i]
+        name = names.get(msg.get("tool_call_id"), "tool")
+        content = msg.get("content") or ""
+        if name in NEVER_STUB or len(content) < STUB_MIN or content.startswith("[omitted"):
+            continue
+        msg["content"] = (
+            f"[omitted: old {name} result ({len(content)} chars), call it again if needed]"
+        )
+
+
 def run(client, toolbox, messages, model=None, max_turns=40, max_tokens=400000):
     """Run the loop; results are stored in `toolbox` (findings, summary, verdict)."""
     used = 0
@@ -24,6 +51,7 @@ def run(client, toolbox, messages, model=None, max_turns=40, max_tokens=400000):
             specs = [s for s in TOOL_SPECS if s["name"] == "finish"]
         else:
             specs = TOOL_SPECS
+        compact_history(messages)
         msg, usage = chat_with_tools(client, messages, specs, model)
         used += usage.total_tokens if usage else 0
         messages.append(msg.model_dump(exclude_none=True))

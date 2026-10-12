@@ -35,7 +35,7 @@ You have read-only tools (list_commits, get_commit_diff, get_file_diff, read_fil
 6. Verify before claiming: for any API removed/deprecated/renamed in the target series, confirm it with read_odoo_source for that series. If you cannot verify, ask a [question] or leave it out.
 7. Verify that the text provided by the author corresponds with the changes applied.
 8. Record each issue with add_finding on a line shown by get_file_diff (group repeated issues in one comment). If it returns an error, fix the line or move the point to the summary.
-9. Finish with finish(summary, verdict). The summary follows the AGENTS.md section 10.4 template and its 'Not verified' list must be honest (you cannot run tests or pre-commit).
+9. Finish with finish(summary, verdict). The summary follows the AGENTS.md section 10.3 template and its 'Not verified' list must be honest (you cannot run tests or pre-commit).
 
 # Comment style
 - Language: English, regardless of the language the user writes to you in.

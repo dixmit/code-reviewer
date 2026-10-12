@@ -63,7 +63,9 @@ def main(argv=None):
         meta = github.fetch_metadata(pr)
         toolbox = Toolbox(pr, meta)
         existing = github.fetch_existing_comments(pr)
-        messages = build_messages(meta, len(existing), list(toolbox.patches), args.agent)
+        messages = build_messages(
+            meta, len(existing), toolbox.file_stats, args.agent, toolbox.skipped
+        )
         _logger.info("Running the review agent ...")
         run(get_client(), toolbox, messages, args.model, args.max_turns,
             args.max_tokens)
