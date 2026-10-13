@@ -14,7 +14,7 @@ FORCE_FINISH = (
 )
 
 
-KEEP_RECENT = 6  # tool results kept in full; older big ones are replaced by a stub
+KEEP_RECENT = 12  # tool results kept in full; older big ones are replaced by a stub
 STUB_MIN = 400  # results shorter than this are kept as they are
 NEVER_STUB = {"add_finding", "finish"}
 
@@ -28,7 +28,8 @@ def compact_history(messages, keep=KEEP_RECENT):
     names = {}
     for msg in messages:
         for call in msg.get("tool_calls") or []:
-            names[call["id"]] = call["function"]["name"]
+            fn = call["function"]
+            names[call["id"]] = f"{fn['name']} {fn.get('arguments') or ''}".strip()
     tool_idx = [i for i, m in enumerate(messages) if m.get("role") == "tool"]
     for i in tool_idx[:-keep] if keep else tool_idx:
         msg = messages[i]
@@ -37,7 +38,9 @@ def compact_history(messages, keep=KEEP_RECENT):
         if name in NEVER_STUB or len(content) < STUB_MIN or content.startswith("[omitted"):
             continue
         msg["content"] = (
-            f"[omitted: old {name} result ({len(content)} chars), call it again if needed]"
+            f"[omitted: {name} was already read and reviewed ({len(content)} chars). "
+            "Do NOT call it again unless you need a specific range you have not seen; "
+            "rely on your notes and the findings already recorded]"
         )
 
 
@@ -83,12 +86,13 @@ BLOCKING = ("**[blocker]**", "**[major]**")
 
 
 def run(client, toolbox, messages, model=None, max_turns=40, max_tokens=400000,
-        rounds=ROUNDS):
+        rounds=ROUNDS, stop_on_blocking=True):
     """Run the loop; results are stored in `toolbox` (findings, summary, verdict).
 
     With `rounds`, the review is split in ordered topics in the same conversation and
     stops after the first round that records a blocker/major finding, so the cheap
     and important checks come first. `rounds=None` is a single pass.
+    `stop_on_blocking=False` runs every round regardless (useful for testing).
     """
     if not rounds:
         _loop(client, toolbox, messages, model, max_turns, max_tokens)
@@ -116,7 +120,7 @@ def run(client, toolbox, messages, model=None, max_turns=40, max_tokens=400000,
             final = FORCE_FINISH
             break
         new = toolbox.findings[before:]
-        if n < len(rounds) and any(f["body"].startswith(BLOCKING) for f in new):
+        if stop_on_blocking and n < len(rounds) and any(f["body"].startswith(BLOCKING) for f in new):
             skipped = ", ".join(str(i) for i in range(n + 1, len(rounds) + 1))
             final = ROUND_STOP.format(n=n, name=name, skipped=skipped)
             break

@@ -5,9 +5,12 @@ by the surrounding program once the loop has finished.
 """
 
 import json
+import logging
 import re
 
 from . import github
+
+_logger = logging.getLogger(__name__)
 
 MAX_OUTPUT = 12000
 DEFAULT_WINDOW = 200  # lines returned by read_file/read_odoo_source without start/end
@@ -381,7 +384,7 @@ class Toolbox:
                 f"ERROR: line {line} is not in the diff of {path}; use a line number "
                 "shown by get_file_diff or move this point to the summary"
             )
-        _logger.debut(f"Adding finding {path}:{line} {body}")
+        _logger.debug(f"Adding finding {path}:{line} {body}")
         self.findings.append({"path": path, "line": line, "body": body})
         return f"OK ({len(self.findings)} findings recorded)"
 

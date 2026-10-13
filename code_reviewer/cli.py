@@ -91,6 +91,9 @@ def main(argv=None):
     parser.add_argument("--single-pass", action="store_true",
                         help="review everything in one pass instead of ordered rounds "
                         "that stop at the first round with blocker/major findings")
+    parser.add_argument("--all-rounds", action="store_true",
+                        help="run every round even after a blocker/major finding "
+                        "(for testing)")
     parser.add_argument("--verbose", action="store_true",
                         help="log every tool call (debug level) to stderr")
     parser.add_argument("--post", action="store_true",
@@ -112,7 +115,8 @@ def main(argv=None):
         _logger.info("Running the review agent ...")
         run(get_client(), toolbox, messages, args.model, args.max_turns,
             args.max_tokens,
-            rounds=None if args.single_pass else ROUNDS)
+            rounds=None if args.single_pass else ROUNDS,
+            stop_on_blocking=not args.all_rounds)
     except (ValueError, RuntimeError, OSError, GithubException) as exc:
         sys.exit(str(exc))
 
