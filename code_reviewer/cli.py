@@ -15,11 +15,55 @@ from .poster import post_pending_review
 from .prompt import build_messages
 from .tools import SEVERITY_RE, Toolbox
 from dotenv import load_dotenv
+import os
 
 load_dotenv()
 
 _logger = logging.getLogger(__name__)
 
+
+class ColorFormatter(logging.Formatter):
+    RESET = "\033[0m"
+    DIM = "\033[2m"
+    LEVEL_COLORS = {
+        logging.DEBUG: "\033[36m",           # cyan
+        logging.INFO: "\033[32m",            # green
+        logging.WARNING: "\033[33m",         # yellow
+        logging.ERROR: "\033[31m",           # red
+        logging.CRITICAL: "\033[1;97;41m",   # bold white on red
+    }
+
+    def __init__(self, use_color: bool = True):
+        super().__init__(datefmt="%Y-%m-%d %H:%M:%S")
+        self.use_color = use_color
+
+    def format(self, record: logging.LogRecord) -> str:
+        ts = self.formatTime(record, self.datefmt)
+        level = f"{record.levelname:<8}"
+        msg = record.getMessage()
+
+        if self.use_color:
+            color = self.LEVEL_COLORS.get(record.levelno, "")
+            line = (
+                f"{self.DIM}{ts}{self.RESET} "
+                f"{color}{level}{self.RESET} "
+                f"{self.DIM}{record.name}{self.RESET}: {msg}"
+            )
+        else:
+            line = f"{ts} {level} {record.name}: {msg}"
+
+        if record.exc_info:
+            line += "\n" + self.formatException(record.exc_info)
+        return line
+
+def setup_logging(verbose: bool = False) -> None:
+    use_color = sys.stderr.isatty() and "NO_COLOR" not in os.environ
+    handler = logging.StreamHandler(sys.stderr)
+    handler.setFormatter(ColorFormatter(use_color))
+    logging.basicConfig(
+        level=logging.DEBUG if verbose else logging.INFO,
+        handlers=[handler],
+    )
 
 def validate_comments(comments, valid_lines):
     """Keep only comments anchored on a diff line; return (kept, rejected)."""
@@ -53,11 +97,7 @@ def main(argv=None):
                         help="create a PENDING (draft) review on GitHub")
     parser.add_argument("--output", help="save the review as JSON to this file")
     args = parser.parse_args(argv)
-    logging.basicConfig(
-        level=logging.DEBUG if args.verbose else logging.INFO,
-        format="%(levelname)s %(name)s: %(message)s",
-        stream=sys.stderr,
-    )
+    setup_logging(args.verbose)
 
     try:
         ref = github.parse_pr_url(args.url)

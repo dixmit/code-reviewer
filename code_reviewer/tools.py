@@ -370,14 +370,18 @@ class Toolbox:
     # -- output tools -------------------------------------------------------
     def tool_add_finding(self, path, line, body):
         if not SEVERITY_RE.match(body):
+            _logger.error(f"Severity failed: {path}:{line} {body}")
             return "ERROR: body must start with a severity label like **[major]**"
         if path not in self.valid_lines:
+            _logger.error(f"Not valid lines were passed: {path}:{line} {body}")
             return f"ERROR: {path} has no commentable diff in this PR"
         if line not in self.valid_lines[path]:
+            _logger.error(f"Line is not in the diff: {path}:{line} {body}")
             return (
                 f"ERROR: line {line} is not in the diff of {path}; use a line number "
                 "shown by get_file_diff or move this point to the summary"
             )
+        _logger.debut(f"Adding finding {path}:{line} {body}")
         self.findings.append({"path": path, "line": line, "body": body})
         return f"OK ({len(self.findings)} findings recorded)"
 
