@@ -17,6 +17,8 @@ FORCE_FINISH = (
 KEEP_RECENT = 12  # tool results kept in full; older big ones are replaced by a stub
 STUB_MIN = 400  # results shorter than this are kept as they are
 NEVER_STUB = {"add_finding", "finish"}
+# Verified API facts are needed in every round: keep grep-sized odoo source results.
+STUB_MIN_BY_TOOL = {"read_odoo_source": 4000}
 
 
 def compact_history(messages, keep=KEEP_RECENT):
@@ -35,7 +37,12 @@ def compact_history(messages, keep=KEEP_RECENT):
         msg = messages[i]
         name = names.get(msg.get("tool_call_id"), "tool")
         content = msg.get("content") or ""
-        if name in NEVER_STUB or len(content) < STUB_MIN or content.startswith("[omitted"):
+        tool = name.split(" ", 1)[0]
+        if (
+            tool in NEVER_STUB
+            or len(content) < STUB_MIN_BY_TOOL.get(tool, STUB_MIN)
+            or content.startswith("[omitted")
+        ):
             continue
         msg["content"] = (
             f"[omitted: {name} was already read and reviewed ({len(content)} chars). "

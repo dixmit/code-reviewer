@@ -22,6 +22,10 @@ SEVERITY_RE = re.compile(r"^\*\*\[(blocker|major|minor|nit|question|praise)\]\*\
 SERIES_RE = re.compile(r"^\d+\.0$")
 SHA_RE = re.compile(r"^[0-9a-f]{7,40}$")
 REPO_RE = re.compile(r"^[\w.-]+/[\w.-]+$")
+CACHED_TOOLS = {
+    "get_file_diff", "read_file", "read_odoo_source", "get_commit_diff", "list_commits",
+    "list_existing_comments", "get_ci_failures", "search_code", "search_modules",
+}
 VERDICTS = ("correct", "needs_changes", "unsure")
 
 TOOL_SPECS = [
@@ -271,13 +275,28 @@ class Toolbox:
         self.verdict = None
         self.finished = False
         self.round_done = False
+        self.cache = {}
+        self.repeats = {}
 
     # -- dispatcher ---------------------------------------------------------
     def call(self, name, args):
         if name not in {s["name"] for s in TOOL_SPECS}:
             return f"ERROR: unknown tool {name}"
+        key = (name, json.dumps(args or {}, sort_keys=True))
+        if name in CACHED_TOOLS and key in self.cache:
+            self.repeats[key] = self.repeats.get(key, 0) + 1
+            if self.repeats[key] > 1:
+                return (
+                    f"ERROR: you already called {name} with these exact arguments "
+                    f"{self.repeats[key]} times. Use the result you got before; for "
+                    "read_odoo_source use `grep` with a precise regex instead."
+                )
+            return "[repeated call, same result as before]\n" + self.cache[key]
         try:
-            return getattr(self, f"tool_{name}")(**(args or {}))
+            result = getattr(self, f"tool_{name}")(**(args or {}))
+            if name in CACHED_TOOLS and not result.startswith("ERROR"):
+                self.cache[key] = result
+            return result
         except TypeError as exc:
             return f"ERROR: bad arguments for {name}: {exc}"
         except Exception as exc:  # network/GitHub errors are reported to the model
