@@ -7,6 +7,7 @@ by the surrounding program once the loop has finished.
 import json
 import logging
 import re
+import time
 
 from . import github
 
@@ -281,10 +282,13 @@ class Toolbox:
     # -- dispatcher ---------------------------------------------------------
     def call(self, name, args):
         if name not in {s["name"] for s in TOOL_SPECS}:
+            _logger.warning("Unknown tool requested: %s", name)
             return f"ERROR: unknown tool {name}"
         key = (name, json.dumps(args or {}, sort_keys=True))
         if name in CACHED_TOOLS and key in self.cache:
             self.repeats[key] = self.repeats.get(key, 0) + 1
+            _logger.debug("%s: cache hit, call #%s with the same args", name,
+                          self.repeats[key] + 1)
             if self.repeats[key] > 1:
                 return (
                     f"ERROR: you already called {name} with these exact arguments "
@@ -292,15 +296,22 @@ class Toolbox:
                     "read_odoo_source use `grep` with a precise regex instead."
                 )
             return "[repeated call, same result as before]\n" + self.cache[key]
+        started = time.monotonic()
         try:
             result = getattr(self, f"tool_{name}")(**(args or {}))
             if name in CACHED_TOOLS and not result.startswith("ERROR"):
                 self.cache[key] = result
-            return result
         except TypeError as exc:
+            _logger.warning("%s: bad arguments: %s", name, exc)
             return f"ERROR: bad arguments for {name}: {exc}"
         except Exception as exc:  # network/GitHub errors are reported to the model
+            _logger.warning("%s failed: %s", name, exc, exc_info=_logger.isEnabledFor(logging.DEBUG))
             return f"ERROR: {name} failed: {exc}"
+        _logger.debug(
+            "%s -> %s chars in %.2fs%s", name, len(result), time.monotonic() - started,
+            f" ({result.splitlines()[0][:120]})" if result.startswith("ERROR") else "",
+        )
+        return result
 
     # -- read tools ---------------------------------------------------------
     def tool_list_commits(self):
@@ -392,27 +403,29 @@ class Toolbox:
     # -- output tools -------------------------------------------------------
     def tool_add_finding(self, path, line, body):
         if not SEVERITY_RE.match(body):
-            _logger.error(f"Severity failed: {path}:{line} {body}")
+            _logger.error("Severity failed: %s:%s %s", path, line, body)
             return "ERROR: body must start with a severity label like **[major]**"
         if path not in self.valid_lines:
-            _logger.error(f"Not valid lines were passed: {path}:{line} {body}")
+            _logger.error("Not valid lines were passed: %s:%s %s", path, line, body)
             return f"ERROR: {path} has no commentable diff in this PR"
         if line not in self.valid_lines[path]:
-            _logger.error(f"Line is not in the diff: {path}:{line} {body}")
+            _logger.error("Line is not in the diff: %s:%s %s", path, line, body)
             return (
                 f"ERROR: line {line} is not in the diff of {path}; use a line number "
                 "shown by get_file_diff or move this point to the summary"
             )
-        _logger.debug(f"Adding finding {path}:{line} {body}")
+        _logger.debug("Adding finding %s:%s %s", path, line, body)
         self.findings.append({"path": path, "line": line, "body": body})
         return f"OK ({len(self.findings)} findings recorded)"
 
     def tool_end_round(self):
+        _logger.debug("Round ended with %s findings so far", len(self.findings))
         self.round_done = True
         return "OK, round ended"
 
     def tool_finish(self, summary, verdict):
         if verdict not in VERDICTS:
             return f"ERROR: verdict must be one of {VERDICTS}"
+        _logger.debug("Finish: verdict=%s, %s findings", verdict, len(self.findings))
         self.summary, self.verdict, self.finished = summary, verdict, True
         return "OK, review finished"

@@ -56,14 +56,30 @@ class ColorFormatter(logging.Formatter):
             line += "\n" + self.formatException(record.exc_info)
         return line
 
-def setup_logging(verbose: bool = False) -> None:
+def parse_log_spec(spec: str) -> dict:
+    """Parse "urllib3:DEBUG,code_reviewer.agent:INFO,WARNING" into {logger: level}.
+
+    A bare level applies to the root logger ("" key).
+    """
+    levels = {}
+    for item in filter(None, (i.strip() for i in (spec or "").split(","))):
+        name, _, level = item.rpartition(":")
+        level = level.strip().upper()
+        if not isinstance(logging.getLevelName(level), int):
+            raise ValueError(f"invalid log level in {item!r}")
+        levels[name.strip()] = logging.getLevelName(level)
+    return levels
+
+
+def setup_logging(verbose: bool = False, spec: str = "") -> None:
     use_color = sys.stderr.isatty() and "NO_COLOR" not in os.environ
     handler = logging.StreamHandler(sys.stderr)
     handler.setFormatter(ColorFormatter(use_color))
-    logging.basicConfig(
-        level=logging.DEBUG if verbose else logging.INFO,
-        handlers=[handler],
-    )
+    logging.basicConfig(level=logging.INFO, handlers=[handler])
+    if verbose:
+        logging.getLogger("code_reviewer").setLevel(logging.DEBUG)
+    for name, level in parse_log_spec(spec).items():
+        logging.getLogger(name).setLevel(level)
 
 def validate_comments(comments, valid_lines):
     """Keep only comments anchored on a diff line; return (kept, rejected)."""
@@ -95,12 +111,20 @@ def main(argv=None):
                         help="run every round even after a blocker/major finding "
                         "(for testing)")
     parser.add_argument("--verbose", action="store_true",
-                        help="log every tool call (debug level) to stderr")
+                        help="shortcut for --log code_reviewer:DEBUG (log every tool call)")
+    parser.add_argument("--log", default=os.environ.get("OCA_REVIEW_LOG", ""),
+                        metavar="SPEC",
+                        help="comma-separated logger:LEVEL pairs, e.g. "
+                        "'urllib3:DEBUG,code_reviewer.agent:INFO,WARNING'; a bare "
+                        "level sets the root logger. Default: env OCA_REVIEW_LOG")
     parser.add_argument("--post", action="store_true",
                         help="create a PENDING (draft) review on GitHub")
     parser.add_argument("--output", help="save the review as JSON to this file")
     args = parser.parse_args(argv)
-    setup_logging(args.verbose)
+    try:
+        setup_logging(args.verbose, args.log)
+    except ValueError as exc:
+        parser.error(f"--log: {exc}")
 
     try:
         ref = github.parse_pr_url(args.url)

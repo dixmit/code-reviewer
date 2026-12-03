@@ -38,6 +38,7 @@ Odoo **16.0, 17.0, 18.0, 19.0 and 20.0**. The target series is the PR's base bra
 - **Language:** write comments in English (the OCA standard), regardless of the language the user speaks to you in.
 - **Tone:** polite, specific, and brief. Explain *why*, and offer a fix. Assume good faith; contributors are often volunteers.
 - **Don't repeat yourself.** Group the same issue occurring in many places into one comment on the first occurrence ("same applies to lines X, Y, Z"), and don't re-raise points that already have an open review thread.
+- **Batch tool calls.** When you need several independent pieces of information (e.g. the diff of several files, `read_file` of several files, `list_commits` plus `list_existing_comments`), request them **all in the same turn** as parallel tool calls instead of one per turn. Only serialize calls when one depends on the result of another. Never batch `end_round` or `finish` with other calls.
 
 ---
 
@@ -354,7 +355,7 @@ tests/        # pytest, no network
 OCA_AGENT.md  # agent prompt used at run time (replaceable with --agent)
 ```
 
-Configuration (env or `.env`): `GITHUB_TOKEN` (PR read, plus write for `--post`; search needs an authenticated token), `OPENAI_API_KEY`, optional `OPENAI_BASE_URL` and `OPENAI_MODEL`.
+Configuration (env or `.env`): `GITHUB_TOKEN` (PR read, plus write for `--post`; search needs an authenticated token), `OPENAI_API_KEY`, optional `OPENAI_BASE_URL` and `OPENAI_MODEL`. Optional `OCA_REVIEW_LOG` (same format as `--log`: comma-separated `logger:LEVEL` pairs, a bare level sets the root logger; `--verbose` = `code_reviewer:DEBUG`).
 
 ```bash
 pip install -e .
@@ -363,6 +364,7 @@ oca-review <URL> --output review.json                          # also save JSON
 oca-review <URL> --post                                        # create a PENDING draft review
 oca-review <URL> --single-pass                                 # one pass instead of early-stopping rounds
 oca-review <URL> --agent my_agent.md --verbose --max-turns 30  # custom prompt, show tool calls
+oca-review <URL> --log urllib3:DEBUG,code_reviewer.agent:INFO,WARNING  # per-logger levels
 pytest
 ```
 

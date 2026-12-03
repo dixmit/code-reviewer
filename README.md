@@ -24,6 +24,7 @@ oca-review https://github.com/OCA/<repo>/pull/<N>            # print review
 oca-review <URL> --output review.json                        # also save JSON
 oca-review <URL> --post                                      # create a PENDING draft review
 oca-review <URL> --agent my_agent.md --verbose --max-turns 30  # custom prompt, show tool calls
+oca-review <URL> --log urllib3:DEBUG,code_reviewer.agent:INFO,WARNING  # per-logger levels
 ```
 
 Reviews are never submitted automatically; `--post` leaves them pending so you can
