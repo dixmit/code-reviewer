@@ -3,6 +3,8 @@
 import json
 import logging
 
+import openai
+
 from .llm import chat_with_tools
 from .tools import TOOL_SPECS
 
@@ -92,8 +94,28 @@ ROUND_DONE = "All rounds are complete. Call `finish` with the summary and verdic
 BLOCKING = ("**[blocker]**", "**[major]**")
 
 
-def run(client, toolbox, messages, model=None, max_turns=40, max_tokens=400000,
-        rounds=ROUNDS, stop_on_blocking=True):
+def run(client, toolbox, messages, *args, **kwargs):
+    """Run the review; an API failure (rate limit, context too long...) ends it as
+    `unsure` but keeps the findings recorded so far so they can still be posted."""
+    try:
+        _run(client, toolbox, messages, *args, **kwargs)
+    except openai.OpenAIError as exc:
+        _logger.error("Review interrupted by an API error: %s", exc)
+        if toolbox.finished:
+            return
+        toolbox.summary = (
+            "### Review summary\n\n"
+            "Review incomplete: the model API failed "
+            f"({type(exc).__name__}: {str(exc)[:300]}).\n\n"
+            f"Findings recorded so far: {len(toolbox.findings)}.\n\n"
+            "**Not verified**\n- The rest of the review was not performed."
+        )
+        toolbox.verdict = "unsure"
+        toolbox.finished = True
+
+
+def _run(client, toolbox, messages, model=None, max_turns=40, max_tokens=400000,
+         rounds=ROUNDS, stop_on_blocking=True):
     """Run the loop; results are stored in `toolbox` (findings, summary, verdict).
 
     With `rounds`, the review is split in ordered topics in the same conversation and
