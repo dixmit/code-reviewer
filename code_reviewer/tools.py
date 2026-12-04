@@ -24,6 +24,7 @@ SERIES_RE = re.compile(r"^\d+\.0$")
 SHA_RE = re.compile(r"^[0-9a-f]{7,40}$")
 REPO_RE = re.compile(r"^[\w.-]+/[\w.-]+$")
 CACHED_TOOLS = {
+    "load_skill", "read_skill_file",
     "get_file_diff", "read_file", "read_odoo_source", "get_commit_diff", "list_commits",
     "list_existing_comments", "get_ci_failures", "search_code", "search_modules",
 }
@@ -154,6 +155,31 @@ TOOL_SPECS = [
         "parameters": {"type": "object", "properties": {}},
     },
     {
+        "name": "load_skill",
+        "description": (
+            "Load the instructions of a skill listed in the system prompt. Only "
+            "available when skills are configured."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {"name": {"type": "string"}},
+            "required": ["name"],
+        },
+    },
+    {
+        "name": "read_skill_file",
+        "description": "Read a file referenced by a skill (path relative to the skill).",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "name": {"type": "string"},
+                "path": {"type": "string", "description": "e.g. guidelines/generic.md"},
+                "offset": {"type": "integer"},
+            },
+            "required": ["name", "path"],
+        },
+    },
+    {
         "name": "add_finding",
         "description": (
             "Record one inline review comment. `line` must be a new-file line number "
@@ -257,8 +283,14 @@ def _stats(patch):
     return f"+{added}/-{deleted}"
 
 
+SKILL_TOOLS = {"load_skill", "read_skill_file"}
+
+
 class Toolbox:
-    def __init__(self, pr, meta):
+    skills = None  # optional skills.Skills
+
+    def __init__(self, pr, meta, skills=None):
+        self.skills = skills or None
         self.pr = pr
         self.repo = pr.base.repo
         self.head_sha = meta["headRefOid"]
@@ -280,8 +312,12 @@ class Toolbox:
         self.repeats = {}
 
     # -- dispatcher ---------------------------------------------------------
+    def specs(self):
+        """Tool specs for this run (skill tools only when skills are configured)."""
+        return [s for s in TOOL_SPECS if self.skills or s["name"] not in SKILL_TOOLS]
+
     def call(self, name, args):
-        if name not in {s["name"] for s in TOOL_SPECS}:
+        if name not in {s["name"] for s in self.specs()}:
             _logger.warning("Unknown tool requested: %s", name)
             return f"ERROR: unknown tool {name}"
         key = (name, json.dumps(args or {}, sort_keys=True))
@@ -399,6 +435,13 @@ class Toolbox:
 
     def tool_get_ci_failures(self):
         return _wrap(_dumps(github.fetch_failed_checks(self.pr)))
+
+    # -- skills (trusted local files, no wrapper) -----------------------------
+    def tool_load_skill(self, name):
+        return _page(self.skills.load(name))
+
+    def tool_read_skill_file(self, name, path, offset=0):
+        return _page(self.skills.read_file(name, path), offset)
 
     # -- output tools -------------------------------------------------------
     def tool_add_finding(self, path, line, body):

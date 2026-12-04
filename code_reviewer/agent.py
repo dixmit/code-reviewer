@@ -107,7 +107,7 @@ def run(client, toolbox, messages, model=None, max_turns=40, max_tokens=400000,
             _force_finish(client, toolbox, messages, model, FORCE_FINISH)
         return
     used = turns = 0
-    specs = [s for s in TOOL_SPECS if s["name"] != "finish"]
+    specs = [s for s in toolbox.specs() if s["name"] != "finish"]
     final = ROUND_DONE
     for n, (name, instructions) in enumerate(rounds, 1):
         toolbox.round_done = False
@@ -138,7 +138,7 @@ def _loop(client, toolbox, messages, model, max_turns, max_tokens, used=0, turns
           specs=None):
     """Call the model until `finish` / `end_round` or until the budget runs out."""
     done = "end_round" if specs else "finish"
-    specs = specs or TOOL_SPECS
+    specs = specs or toolbox.specs()
     while turns < max_turns and used < max_tokens:
         compact_history(messages)
         msg, usage = chat_with_tools(client, messages, specs, model)

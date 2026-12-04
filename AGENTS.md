@@ -58,6 +58,8 @@ The model receives a compact PR overview (title, base branch, head SHA, author, 
 | `search_code` | Search code in the OCA organisation (or one `OCA/<repo>`) |
 | `read_odoo_source` | Read a file of `odoo/odoo` for a given series, to verify APIs |
 | `get_ci_failures` | Failed CI check runs of the PR head with their output summary |
+| `load_skill` | Load the instructions of a skill listed in the prompt (only when skills are configured, §12) |
+| `read_skill_file` | Read a file referenced by a skill, path relative to the skill (only when skills are configured) |
 | `add_finding` | Record one inline comment (`path`, `line`, `body`); rejected if the line is not in the PR diff or the body has no severity label |
 | `end_round` | End the current review round (§4); used only when the run is split in rounds |
 | `finish` | End the review with the summary body (§10.3) and a verdict (`correct`, `needs_changes`, `unsure`) |
@@ -349,13 +351,14 @@ code_reviewer/
   llm.py      # OpenAI-compatible client (OPENAI_API_KEY, OPENAI_BASE_URL, OPENAI_MODEL)
   github.py   # read-only PyGithub helpers and diff line annotation
   tools.py    # tool specs and the Toolbox that executes them (read-only + add_finding/finish)
+  skills.py   # model-independent skills: index for the prompt, load_skill/read_skill_file
   prompt.py   # builds the system prompt (OCA_AGENT.md + this file) and the PR overview
   poster.py   # creates the PENDING review with PyGithub
 tests/        # pytest, no network
 OCA_AGENT.md  # agent prompt used at run time (replaceable with --agent)
 ```
 
-Configuration (env or `.env`): `GITHUB_TOKEN` (PR read, plus write for `--post`; search needs an authenticated token), `OPENAI_API_KEY`, optional `OPENAI_BASE_URL` and `OPENAI_MODEL`. Optional `OCA_REVIEW_LOG` (same format as `--log`: comma-separated `logger:LEVEL` pairs, a bare level sets the root logger; `--verbose` = `code_reviewer:DEBUG`).
+Configuration (env or `.env`): `GITHUB_TOKEN` (PR read, plus write for `--post`; search needs an authenticated token), `OPENAI_API_KEY`, optional `OPENAI_BASE_URL` and `OPENAI_MODEL`. Optional `OCA_REVIEW_LOG` (same format as `--log`: comma-separated `logger:LEVEL` pairs, a bare level sets the root logger; `--verbose` = `code_reviewer:DEBUG`). Skills (folders with a `SKILL.md`, as used by Claude Code) are read from `--skills DIR` (repeatable; a skill folder or a folder of skills), else env `OCA_REVIEW_SKILLS` (`os.pathsep` separated), else `~/.claude/skills`; `--no-skills` disables them. The model sees only their name/description and loads them with `load_skill`.
 
 ```bash
 pip install -e .
@@ -363,6 +366,7 @@ oca-review https://github.com/OCA/<repo>/pull/<N>              # print the revie
 oca-review <URL> --output review.json                          # also save JSON
 oca-review <URL> --post                                        # create a PENDING draft review
 oca-review <URL> --single-pass                                 # one pass instead of early-stopping rounds
+oca-review <URL> --skills ./skills                              # use skills from a custom folder
 oca-review <URL> --agent my_agent.md --verbose --max-turns 30  # custom prompt, show tool calls
 oca-review <URL> --log urllib3:DEBUG,code_reviewer.agent:INFO,WARNING  # per-logger levels
 pytest

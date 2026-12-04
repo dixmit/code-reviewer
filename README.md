@@ -23,6 +23,7 @@ export OPENAI_API_KEY=sk-...
 oca-review https://github.com/OCA/<repo>/pull/<N>            # print review
 oca-review <URL> --output review.json                        # also save JSON
 oca-review <URL> --post                                      # create a PENDING draft review
+oca-review <URL> --skills ./skills   # skills folder (default ~/.claude/skills, env OCA_REVIEW_SKILLS, --no-skills to disable)
 oca-review <URL> --agent my_agent.md --verbose --max-turns 30  # custom prompt, show tool calls
 oca-review <URL> --log urllib3:DEBUG,code_reviewer.agent:INFO,WARNING  # per-logger levels
 ```

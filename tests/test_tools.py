@@ -14,6 +14,7 @@ def make_toolbox():
     tb.valid_lines = {"m/a.py": valid}
     tb.findings, tb.summary, tb.verdict, tb.finished = [], None, None, False
     tb.round_done = False
+    tb.cache, tb.repeats = {}, {}
     return tb
 
 

@@ -46,7 +46,7 @@ def strip_sections(text, prefixes=OMIT_HEADINGS):
     return "\n".join(out)
 
 
-def build_system(agent=None):
+def build_system(agent=None, skills=None):
     agent_file = Path(agent) if agent else DEFAULT_AGENT
     parts = [agent_file.read_text(encoding="utf-8")]
     if AGENTS_MD.exists():
@@ -54,10 +54,13 @@ def build_system(agent=None):
             "# AGENTS.md\n" + strip_sections(AGENTS_MD.read_text(encoding="utf-8"))
         )
     parts.append(TOOL_INSTRUCTIONS)
+    if skills:
+        parts.append(skills.index())
     return "\n\n".join(parts)
 
 
-def build_messages(meta, existing_count, toolbox_files, agent=None, skipped=()):
+def build_messages(meta, existing_count, toolbox_files, agent=None, skipped=(),
+                   skills=None):
     rollup = meta.get("statusCheckRollup") or []
     checks = [
         f"{c.get('name')}: {c.get('conclusion')}"
@@ -88,6 +91,6 @@ def build_messages(meta, existing_count, toolbox_files, agent=None, skipped=()):
         "\n</untrusted_pr_data>"
     )
     return [
-        {"role": "system", "content": build_system(agent)},
+        {"role": "system", "content": build_system(agent, skills)},
         {"role": "user", "content": user},
     ]

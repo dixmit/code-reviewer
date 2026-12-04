@@ -13,6 +13,7 @@ from .agent import ROUNDS, run
 from .llm import get_client
 from .poster import post_pending_review
 from .prompt import build_messages
+from .skills import DEFAULT_SKILLS_DIR, Skills
 from .tools import SEVERITY_RE, Toolbox
 from dotenv import load_dotenv
 import os
@@ -95,11 +96,24 @@ def validate_comments(comments, valid_lines):
     return kept, rejected
 
 
+def skill_dirs(cli_dirs):
+    if cli_dirs:
+        return cli_dirs
+    env = os.environ.get("OCA_REVIEW_SKILLS")
+    return env.split(os.pathsep) if env else [DEFAULT_SKILLS_DIR]
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description="Review an OCA PR with an LLM agent")
     parser.add_argument("url", help="https://github.com/OWNER/REPO/pull/N")
     parser.add_argument("--model", help="override OPENAI_MODEL")
     parser.add_argument("--agent", help="agent prompt file (default: OCA_AGENT.md)")
+    parser.add_argument("--skills", action="append", metavar="DIR",
+                        help="skills folder (a skill, or a folder of skills); "
+                        "repeatable. Default: env OCA_REVIEW_SKILLS (os.pathsep "
+                        f"separated) or {DEFAULT_SKILLS_DIR}")
+    parser.add_argument("--no-skills", action="store_true",
+                        help="do not offer any skill to the model")
     parser.add_argument("--max-turns", type=int, default=40,
                         help="max model turns before forcing a final answer")
     parser.add_argument("--max-tokens", type=int, default=400000,
@@ -131,10 +145,12 @@ def main(argv=None):
         _logger.info("Fetching %s#%s ...", ref.slug, ref.number)
         pr = github.get_pull(ref)
         meta = github.fetch_metadata(pr)
-        toolbox = Toolbox(pr, meta)
+        skills = None if args.no_skills else Skills(skill_dirs(args.skills))
+        toolbox = Toolbox(pr, meta, skills)
         existing = github.fetch_existing_comments(pr)
         messages = build_messages(
-            meta, len(existing), toolbox.file_stats, args.agent, toolbox.skipped
+            meta, len(existing), toolbox.file_stats, args.agent, toolbox.skipped,
+            toolbox.skills
         )
         _logger.info("Running the review agent ...")
         run(get_client(), toolbox, messages, args.model, args.max_turns,
